@@ -17,14 +17,30 @@ def _bool(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _database_url() -> str:
+    """Return a SQLAlchemy URL that always uses the psycopg 3 driver.
+
+    Render (and Heroku-style providers) hand out ``postgres://`` or
+    ``postgresql://`` URLs. SQLAlchemy would pick psycopg2 for those, which is
+    not installed, so normalise them to ``postgresql+psycopg://``.
+    """
+    raw = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL).strip()
+    for prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
+        if raw.startswith(prefix):
+            return "postgresql+psycopg://" + raw[len(prefix):]
+    return raw
+
+
 def _origins() -> list[str]:
-    raw = os.getenv("FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173")
+    raw = os.getenv("CORS_ORIGINS") or os.getenv(
+        "FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173"
+    )
     return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
 
 
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-insecure-secret-key-change-me")
-    SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+    SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True, "pool_recycle": 300}
 
@@ -37,7 +53,10 @@ class Config:
     SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "Lax")
     SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", False)
     PERMANENT_SESSION_LIFETIME = timedelta(days=int(os.getenv("SESSION_DAYS", "7")))
+
     REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = os.getenv("REMEMBER_COOKIE_SAMESITE", "Lax")
+    REMEMBER_COOKIE_SECURE = _bool("REMEMBER_COOKIE_SECURE", False)
 
     CORS_ORIGINS = _origins()
     FRONTEND_URL = _origins()[0]
@@ -61,7 +80,16 @@ class DevelopmentConfig(Config):
 
 class ProductionConfig(Config):
     DEBUG = False
+
+    # Cross-site cookies: the Vercel frontend and Render API live on different
+    # sites, so cookies must be Secure and SameSite=None. Development keeps
+    # Lax over plain http://localhost.
     SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", True)
+    SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "None")
+    SESSION_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SECURE = _bool("REMEMBER_COOKIE_SECURE", True)
+    REMEMBER_COOKIE_SAMESITE = os.getenv("REMEMBER_COOKIE_SAMESITE", "None")
+    REMEMBER_COOKIE_HTTPONLY = True
 
 
 class TestingConfig(Config):

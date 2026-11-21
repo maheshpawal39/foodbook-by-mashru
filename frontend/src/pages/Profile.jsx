@@ -13,6 +13,7 @@ import RecipeCard from '../components/RecipeCard'
 import RatingStars from '../components/RatingStars'
 import EmptyState from '../components/EmptyState'
 import { InlineLoader } from '../components/Loader'
+import { absoluteUrl } from '../services/api'
 
 const TABS = [
   { key: 'recipes', label: 'profile.myRecipes' },
@@ -127,7 +128,7 @@ export default function Profile() {
         <aside className="profile-aside">
           <div className="panel profile-card">
             <div className="profile-avatar-large">
-              {user.avatar ? <img src={user.avatar} alt={user.name} /> : <span>{initials(user.name)}</span>}
+              {user.avatar ? <img src={absoluteUrl(user.avatar)} alt={user.name} /> : <span>{initials(user.name)}</span>}
               <button type="button" className="avatar-edit" onClick={() => fileRef.current?.click()} disabled={uploading} aria-label={t('profile.editPhoto')}>
                 {uploading ? <InlineLoader /> : <Camera size={16} />}
               </button>

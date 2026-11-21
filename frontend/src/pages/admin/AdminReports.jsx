@@ -10,6 +10,7 @@ import PageHeader from '../../components/PageHeader'
 import Pagination from '../../components/Pagination'
 import EmptyState from '../../components/EmptyState'
 import { SkeletonRows } from '../../components/Loader'
+import { absoluteUrl } from '../../services/api'
 
 const FILTERS = [
   { value: '', key: 'admin.allReports' },
@@ -93,7 +94,7 @@ export default function AdminReports() {
                 <div className="report-target">
                   {report.recipe ? (
                     <Link to={`/recipes/${report.recipe.id}`} className="report-recipe">
-                      {report.recipe.image ? <img src={report.recipe.image} alt={report.recipe.title} /> : null}
+                      {report.recipe.image ? <img src={absoluteUrl(report.recipe.image)} alt={report.recipe.title} /> : null}
                       <span><small>{t('form.name')}</small><strong>{report.recipe.title}</strong></span>
                     </Link>
                   ) : null}

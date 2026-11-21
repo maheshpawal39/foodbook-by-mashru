@@ -1,6 +1,18 @@
 import axios from 'axios'
 
-export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+const FALLBACK_API_BASE = '/api'
+
+function normalizeApiBase(raw) {
+  const value = (raw || '').trim()
+  if (!value) return FALLBACK_API_BASE
+  const trimmed = value.replace(/\/+$/, '')
+  return /\/api$/.test(trimmed) ? trimmed : `${trimmed}/api`
+}
+
+// In production set VITE_API_URL to the Render API, e.g.
+// https://foodiebook-api.onrender.com/api. In development the relative
+// fallback is proxied to the Flask server by Vite (see vite.config.js).
+export const API_BASE = normalizeApiBase(import.meta.env.VITE_API_URL)
 export const UPLOAD_BASE = API_BASE.replace(/\/api$/, '')
 
 const CSRF_COOKIE = 'foodiebook_csrf'
@@ -67,9 +79,10 @@ api.interceptors.response.use(
 
 export function absoluteUrl(path) {
   if (!path) return '/default-recipe.svg'
-  if (path.startsWith('http://') || path.startsWith('https://')) return path
-  if (path.startsWith('/uploads/')) return `${UPLOAD_BASE}${path}`
-  return path
+  if (/^(https?:)?\/\//i.test(path) || path.startsWith('data:') || path.startsWith('blob:')) return path
+  const normalized = path.startsWith('/') ? path : `/${path}`
+  if (normalized.startsWith('/uploads/')) return `${UPLOAD_BASE}${normalized}`
+  return normalized
 }
 
 export default api

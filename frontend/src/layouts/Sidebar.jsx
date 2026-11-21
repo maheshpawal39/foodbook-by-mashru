@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { useToast } from '../context/ToastContext'
 import Logo from '../components/Logo'
+import { absoluteUrl } from '../services/api'
 
 const MAIN_LINKS = [
   { to: '/dashboard', key: 'nav.dashboard', icon: LayoutDashboard },
@@ -118,7 +119,7 @@ export default function Sidebar({ open, onClose }) {
           {isAuthenticated ? (
             <div className="sidebar-user">
               <div className="sidebar-avatar">
-                {user.avatar ? <img src={user.avatar} alt={user.name} /> : <span>{user.name?.slice(0, 1).toUpperCase()}</span>}
+                {user.avatar ? <img src={absoluteUrl(user.avatar)} alt={user.name} /> : <span>{user.name?.slice(0, 1).toUpperCase()}</span>}
               </div>
               <div className="sidebar-user-copy">
                 <strong>{user.name}</strong>

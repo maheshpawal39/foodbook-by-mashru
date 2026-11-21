@@ -66,6 +66,7 @@ foodbook by mashru/
 │   ├── run.py
 │   ├── seed.py
 │   ├── requirements.txt
+│   ├── render.yaml                # Render Blueprint (web service + PostgreSQL)
 │   └── .env.example
 ├── frontend/
 │   ├── public/
@@ -82,6 +83,7 @@ foodbook by mashru/
 │   │   ├── App.jsx
 │   │   └── main.jsx
 │   ├── package.json
+│   ├── vercel.json                # SPA rewrites for React Router
 │   └── vite.config.js
 ├── .env.example
 ├── .gitignore
@@ -133,7 +135,7 @@ Minimum values to change:
 ```env
 SECRET_KEY=use-a-long-random-value
 DATABASE_URL=postgresql+psycopg://foodiebook:change-me@localhost:5432/foodiebook
-FRONTEND_URL=http://localhost:5173
+CORS_ORIGINS=http://localhost:5173
 ```
 
 Create the schema and sample data:
@@ -168,7 +170,7 @@ npm run build
 npm run preview
 ```
 
-Set `VITE_API_BASE_URL` (for example `https://api.example.com/api`) when the frontend is deployed on a different origin.
+Set `VITE_API_URL` (for example `https://api.example.com/api`) when the frontend is deployed on a different origin. Without it the app falls back to the relative `/api` path, which the Vite dev server proxies to Flask.
 
 ---
 
@@ -176,19 +178,35 @@ Set `VITE_API_BASE_URL` (for example `https://api.example.com/api`) when the fro
 
 All configuration is environment-driven. No database credentials are committed.
 
-| Variable | Purpose | Default |
+### Backend (`backend/.env` or Render environment)
+
+| Variable | Purpose | Development example | Production example |
+| --- | --- | --- | --- |
+| `FLASK_ENV` | Config profile (`development` / `production`) | `development` | `production` |
+| `SECRET_KEY` | Flask session/cookie signing | `replace-with-a-long-random-value` | long random value (Render can generate) |
+| `DATABASE_URL` | SQLAlchemy PostgreSQL URL | `postgresql+psycopg://postgres:pw@localhost:5432/foodiebook` | value from Render PostgreSQL |
+| `CORS_ORIGINS` | Comma-separated allowed frontend origins (also used as reset-link base) | `http://localhost:5173,http://127.0.0.1:5173` | `https://foodiebook.vercel.app` |
+| `SESSION_COOKIE_SECURE` | HTTPS-only session cookie | `false` | `true` |
+| `SESSION_COOKIE_SAMESITE` | Session cookie same-site policy | `Lax` | `None` |
+| `SESSION_DAYS` | Session lifetime in days | `7` | `7` |
+| `REMEMBER_COOKIE_SECURE` | HTTPS-only remember-me cookie | `false` | `true` |
+| `REMEMBER_COOKIE_SAMESITE` | Remember-me same-site policy | `Lax` | `None` |
+| `UPLOAD_FOLDER` | Upload directory (relative to `backend/` or absolute) | `uploads` | `uploads` |
+| `MAX_UPLOAD_MB` | Maximum image size | `6` | `6` |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | Seeded administrator | demo values | your own strong values |
+| `PASSWORD_RESET_TOKEN_MINUTES` | Reset link lifetime | `30` | `30` |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `MAIL_FROM` | Optional password-reset email | empty / disabled | your SMTP provider |
+| `CSRF_ENABLED` | Double-submit CSRF guard | `true` | `true` |
+
+`FRONTEND_URL` is still read as a backwards-compatible alias for `CORS_ORIGINS`. If `DATABASE_URL` starts with `postgres://` or `postgresql://` (as Render provides), the app converts it to `postgresql+psycopg://` automatically.
+
+### Frontend (Vercel)
+
+| Variable | Purpose | Example |
 | --- | --- | --- |
-| `SECRET_KEY` | Flask session/cookie signing | dev-only fallback |
-| `DATABASE_URL` | SQLAlchemy PostgreSQL URL (`postgresql+psycopg://…`) | localhost:5432/foodiebook |
-| `FRONTEND_URL` | Comma-separated allowed origins + reset-link base | `http://localhost:5173` |
-| `SESSION_COOKIE_SECURE` | Set `true` behind HTTPS | `false` |
-| `SESSION_COOKIE_SAMESITE` | Cookie same-site policy | `Lax` |
-| `UPLOAD_FOLDER` | Upload directory (relative to `backend/`) | `uploads` |
-| `MAX_UPLOAD_MB` | Maximum image size | `6` |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | Seeded administrator | demo values |
-| `PASSWORD_RESET_TOKEN_MINUTES` | Reset link lifetime | `30` |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `MAIL_FROM` | Optional password-reset email | disabled |
-| `CSRF_ENABLED` | Double-submit CSRF guard | `true` |
+| `VITE_API_URL` | Base URL of the Render API, including `/api` | `https://foodiebook-api.onrender.com/api` |
+
+Only public values belong in `VITE_*` variables — they are embedded in the browser bundle. Never put `SECRET_KEY`, database URLs or SMTP passwords there.
 
 Without SMTP, the forgot-password endpoint logs the reset link and, in development, returns `dev_reset_url` so the flow remains fully testable.
 
@@ -245,9 +263,9 @@ All mutating requests require the CSRF header/cookie pair. Authenticated calls u
 
 - Passwords use Werkzeug PBKDF2 hashing; never stored or returned in plain text.
 - SQL access goes through SQLAlchemy parameter binding (no string-built SQL).
-- CSRF: double-submit token (`foodiebook_csrf` cookie + `X-CSRF-Token` header) checked on every mutating `/api/*` request. The Axios layer fetches and refreshes it automatically.
-- CORS is restricted to `FRONTEND_URL`; credentials are enabled.
-- Cookies are HTTP-only, `SameSite=Lax` by default, and `Secure` in production.
+- CSRF: a custom double-submit token (`foodiebook_csrf` cookie + `X-CSRF-Token` header) is checked on every mutating `/api/*` request. The Axios layer fetches and refreshes it automatically from `GET /api/auth/csrf`. Flask-WTF is installed but its form CSRF is not used, so no extra `WTF_CSRF_*` configuration is required. In production the CSRF cookie is also `SameSite=None; Secure` so it is readable by the Vercel origin.
+- CORS is restricted to the exact origins in `CORS_ORIGINS`; credentials are enabled.
+- Cookies are HTTP-only, `SameSite=Lax` in development (`Secure` off for plain http://localhost) and `SameSite=None; Secure` in production so the Vercel frontend can talk to the Render API cross-site.
 - Uploads are validated by Pillow (real image format + dimensions), limited to 6 MB, renamed with UUIDs and stored outside PostgreSQL.
 - Ownership checks protect recipe/review edits; `admin_required` guards the admin blueprints; the last administrator cannot be removed.
 - Role/active-state changes and self-protection rules are enforced server-side.
@@ -299,17 +317,107 @@ Seed images are sourced from Unsplash URLs. Uploaded images live under `backend/
 
 ---
 
-## Deployment checklist
+## Deployment
 
-1. Set a strong `SECRET_KEY` and production `DATABASE_URL`.
-2. Set `FRONTEND_URL` to the exact frontend origin; `SESSION_COOKIE_SECURE=true` behind HTTPS.
-3. Run `flask --app run.py db upgrade` and `python seed.py` (or import your own data).
-4. Serve the API with a WSGI server (e.g. Gunicorn/Waitress) — not the Flask dev server.
-5. Build the frontend (`npm run build`) and serve `dist/` with your static host.
-6. Configure a reverse proxy so `/api` and `/uploads` share the frontend origin, or set `VITE_API_BASE_URL` + CORS correctly.
-7. Change the seeded administrator password immediately.
-8. Configure SMTP for password-reset emails.
-9. Back up PostgreSQL and the uploads directory.
+Production topology: **Vercel** serves the Vite build, **Render** runs the Flask API with Gunicorn, and **Render PostgreSQL** stores the data. Because the two sites have different origins, the app uses cross-site cookies (`SameSite=None; Secure`) plus a CSRF token endpoint. Both sites must be served over HTTPS.
+
+### Step 1 — Create the Render PostgreSQL database and web service
+
+**Option A: Blueprint (fastest).** In Render choose **New → Blueprint**, connect the repository and select `backend/render.yaml`. Render creates `foodiebook-db` and the `foodiebook-api` web service automatically. Fill in the `sync: false` values when prompted (`CORS_ORIGINS`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, SMTP values).
+
+**Option B: Manual setup.**
+
+1. Render → **New → PostgreSQL**: name it `foodiebook-db`, choose a region, pick the free plan (or the smallest paid plan if free databases are unavailable for your account), create it, then copy the **Internal Database URL**.
+2. Render → **New → Web Service**: connect the repository.
+   - **Root Directory:** `backend`
+   - **Runtime:** Python
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `gunicorn run:app`
+   - **Health Check Path:** `/health`
+3. Add the environment variables from the table above. Minimum production values:
+
+```env
+FLASK_ENV=production
+SECRET_KEY=<long-random-value>
+DATABASE_URL=<Render Internal Database URL>
+CORS_ORIGINS=https://foodiebook.vercel.app
+SESSION_COOKIE_SECURE=true
+SESSION_COOKIE_SAMESITE=None
+REMEMBER_COOKIE_SECURE=true
+REMEMBER_COOKIE_SAMESITE=None
+CSRF_ENABLED=true
+UPLOAD_FOLDER=uploads
+MAX_UPLOAD_MB=6
+ADMIN_EMAIL=you@example.com
+ADMIN_PASSWORD=<strong-admin-password>
+ADMIN_NAME=Marshru
+PASSWORD_RESET_TOKEN_MINUTES=30
+```
+
+`CORS_ORIGINS` accepts one or more comma-separated origins, with no trailing slash or path. You can temporarily use a placeholder Vercel URL, then replace it in Step 4. `PORT` is supplied by Render — do not set it.
+
+### Step 2 — Run migrations and seed on Render
+
+The free plan has no pre-deploy command. After the first successful deploy, open the **Shell** tab of the web service and run:
+
+```bash
+flask db upgrade
+python seed.py
+```
+
+`seed.py` is safe to re-run: it exits without changing data if recipes already exist. It creates the administrator from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. On a paid instance you can instead set **Pre-Deploy Command** to `flask db upgrade && python seed.py`.
+
+Verify the API:
+
+```bash
+curl https://foodiebook-api.onrender.com/health
+# {"success":true,"data":{"status":"healthy","service":"FoodieBook API"}}
+```
+
+### Step 3 — Deploy the frontend on Vercel
+
+1. Vercel → **Add New → Project**, import the repository.
+2. **Root Directory:** `frontend`
+3. **Framework Preset:** Vite (build `npm run build`, output `dist` — also set in `frontend/vercel.json`).
+4. Add the environment variable for **Production** (and Preview if you use preview deployments):
+
+```env
+VITE_API_URL=https://foodiebook-api.onrender.com/api
+```
+
+5. Deploy. `frontend/vercel.json` rewrites every route to `/index.html`, so React Router deep links (for example `/recipes/12`) work on refresh.
+
+Changing `VITE_API_URL` requires a new Vercel deployment because Vite inlines it at build time.
+
+### Step 4 — Put the Vercel URL into CORS and redeploy
+
+1. Copy the final Vercel URL (for example `https://foodiebook.vercel.app`, plus any custom domain you added).
+2. On Render → `foodiebook-api` → **Environment**, set:
+
+```env
+CORS_ORIGINS=https://foodiebook.vercel.app
+```
+
+3. Save only once both origins are listed, then trigger **Manual Deploy** so the new value is loaded. Add every origin that will call the API (production, custom domains, and preview URLs if needed).
+4. Open the Vercel site and test register/login/logout and an image upload. A failed login with a CSRF error usually means `CORS_ORIGINS` does not exactly match the browser origin, or the browser is still using an old `http://` URL.
+
+### Uploaded images on Render
+
+Render's free web instances have an **ephemeral disk**: uploaded recipe and avatar images disappear on every restart, redeploy or scale event. The database rows remain, so the app now serves a branded fallback (`/uploads/...` → `default-recipe.svg`) instead of a broken image when a file is missing.
+
+For durable uploads, either:
+
+- attach a **persistent disk** (paid instance) mounted at, for example, `/opt/render/project/src/backend/uploads` and set `UPLOAD_FOLDER` to that absolute path, or
+- move uploads to object storage (S3, Cloudflare R2, Supabase Storage) and store the public URL in the database.
+
+Seed images use remote Unsplash URLs and are unaffected by the ephemeral disk.
+
+### Post-deploy checklist
+
+1. Change the seeded administrator password immediately after the first login.
+2. Configure SMTP so password-reset emails are delivered.
+3. Back up Render PostgreSQL regularly; uploads need separate storage as described above.
+4. Keep `.env` files and real credentials out of git — only `.env.example` placeholders are committed.
 
 ---
 
@@ -317,10 +425,10 @@ Seed images are sourced from Unsplash URLs. Uploaded images live under `backend/
 
 - **`ModuleNotFoundError`** — activate the backend virtualenv and run `pip install -r requirements.txt`.
 - **`psycopg` connection errors** — verify PostgreSQL is running, the database exists, and `DATABASE_URL` has the correct driver prefix (`postgresql+psycopg://`).
-- **CSRF 403 on mutations** — the browser must be able to read the `foodiebook_csrf` cookie; use the Vite proxy in development or serve frontend/API from the same site in production.
-- **Images not visible** — check `/uploads` serving and the `UPLOAD_FOLDER`; remote seed photos require internet access and fall back to the branded placeholder.
+- **CSRF 403 on mutations** — the browser must be able to read the `foodiebook_csrf` cookie. In production this requires HTTPS on both sites, `CORS_ORIGINS` to exactly match the frontend origin, and `SESSION_COOKIE_SAMESITE=None` / `SESSION_COOKIE_SECURE=true`. The Axios layer fetches `/api/auth/csrf` and sends `X-CSRF-Token` automatically.
+- **Images not visible** — check `/uploads` serving and `UPLOAD_FOLDER`; missing files fall back to the branded SVG. Remote seed photos require internet access and also fall back to the placeholder.
 - **Migration revision mismatch** — the database was created by another schema. Create a fresh database and run `flask db upgrade`; do not point two projects at the same database.
-- **Port already in use** — Vite will choose the next available port; update `FRONTEND_URL` if it changes, or start with `npm run dev -- --port 5173 --strictPort`.
+- **Port already in use** - Vite will choose the next available port; update `CORS_ORIGINS` if it changes, or start with `npm run dev -- --port 5173 --strictPort`.
 
 ---
 
