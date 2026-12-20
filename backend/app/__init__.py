@@ -1,8 +1,9 @@
 import hmac
 import os
+import tempfile
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
 from flask_login import current_user
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
@@ -12,6 +13,7 @@ from app.utils.responses import fail
 from config import BASE_DIR, get_config
 
 CSRF_SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
+DEFAULT_IMAGE_PATH = BASE_DIR / "app" / "static" / "default-recipe.svg"
 
 
 def create_app(config_class=None):
@@ -21,9 +23,15 @@ def create_app(config_class=None):
     upload_folder = app.config["UPLOAD_FOLDER"]
     if not os.path.isabs(upload_folder):
         upload_folder = str(BASE_DIR / upload_folder)
+    try:
+        Path(upload_folder, "recipes").mkdir(parents=True, exist_ok=True)
+        Path(upload_folder, "avatars").mkdir(parents=True, exist_ok=True)
+    except OSError:
+        # Read-only filesystem (e.g. a serverless bundle): fall back to /tmp.
+        upload_folder = str(Path(tempfile.gettempdir()) / "foodiebook-uploads")
+        Path(upload_folder, "recipes").mkdir(parents=True, exist_ok=True)
+        Path(upload_folder, "avatars").mkdir(parents=True, exist_ok=True)
     app.config["UPLOAD_FOLDER"] = upload_folder
-    Path(upload_folder, "recipes").mkdir(parents=True, exist_ok=True)
-    Path(upload_folder, "avatars").mkdir(parents=True, exist_ok=True)
 
     db.init_app(app)
     migrate.init_app(app, db)
@@ -111,6 +119,7 @@ def create_app(config_class=None):
         return fail("Something went wrong on the server. Please try again.", 500)
 
     @app.route("/api/health")
+    @app.route("/health")
     def health():
         return jsonify({"success": True, "data": {"status": "healthy", "service": "FoodieBook API"}})
 
@@ -130,7 +139,14 @@ def create_app(config_class=None):
 
     @app.route("/uploads/<path:filename>")
     def uploaded_file(filename):
-        response = send_from_directory(app.config["UPLOAD_FOLDER"], filename, max_age=60 * 60 * 24 * 30)
+        root = Path(app.config["UPLOAD_FOLDER"]).resolve()
+        candidate = (root / filename).resolve()
+        if root in candidate.parents and candidate.is_file():
+            response = send_from_directory(root, filename, max_age=60 * 60 * 24 * 30)
+        else:
+            # Render's free instances use an ephemeral disk, so an upload can
+            # disappear after a restart/redeploy. Never return a broken image.
+            response = send_file(DEFAULT_IMAGE_PATH, mimetype="image/svg+xml", max_age=60 * 60 * 24)
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 

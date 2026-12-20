@@ -24,6 +24,9 @@ from config import Config
 
 class TestConfig(Config):
     TESTING = True
+    # The password-reset flow only returns dev_reset_url in debug mode;
+    # pin it here so the suite does not depend on a local backend/.env.
+    DEBUG = True
     CSRF_ENABLED = False
     SQLALCHEMY_DATABASE_URI = "sqlite://"
     SQLALCHEMY_ENGINE_OPTIONS = {}

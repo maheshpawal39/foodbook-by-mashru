@@ -9,7 +9,7 @@ import { useTheme } from '../context/ThemeContext'
 import { useToast } from '../context/ToastContext'
 import { notificationsApi } from '../services'
 import { formatRelative, getErrorMessage } from '../utils/format'
-import { API_BASE } from '../services/api'
+import { absoluteUrl, API_BASE } from '../services/api'
 
 function useOutside(ref, onOutside) {
   useEffect(() => {
@@ -212,7 +212,7 @@ export default function Header({ onMenu }) {
               aria-label={t('nav.profile')}
             >
               <span className="user-avatar">
-                {user.avatar ? <img src={user.avatar} alt={user.name} /> : user.name?.slice(0, 1).toUpperCase()}
+                {user.avatar ? <img src={absoluteUrl(user.avatar)} alt={user.name} /> : user.name?.slice(0, 1).toUpperCase()}
               </span>
               <span className="user-chip-copy">
                 <strong>{user.name?.split(' ')[0]}</strong>

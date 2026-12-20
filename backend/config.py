@@ -1,4 +1,5 @@
 import os
+import tempfile
 from datetime import timedelta
 from pathlib import Path
 
@@ -17,18 +18,59 @@ def _bool(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _database_url() -> str:
+    """Return a SQLAlchemy URL that always uses the psycopg 3 driver.
+
+    Render (and Heroku-style providers) hand out ``postgres://`` or
+    ``postgresql://`` URLs. SQLAlchemy would pick psycopg2 for those, which is
+    not installed, so normalise them to ``postgresql+psycopg://``.
+
+    On Vercel, when no ``DATABASE_URL`` is configured, fall back to a SQLite
+    file in the temp directory (the only writable location in a serverless
+    function). That keeps the deployed site usable immediately, but data is
+    ephemeral — set a real ``DATABASE_URL`` (e.g. Neon Postgres) for
+    persistent storage. ``backend/index.py`` seeds the fallback database.
+    """
+    raw = os.getenv("DATABASE_URL", "").strip()
+    if not raw:
+        if os.getenv("VERCEL"):
+            db_file = (Path(tempfile.gettempdir()) / "foodiebook.db").as_posix()
+            return f"sqlite:///{db_file}"
+        return DEFAULT_DATABASE_URL
+    for prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
+        if raw.startswith(prefix):
+            return "postgresql+psycopg://" + raw[len(prefix):]
+    return raw
+
+
+def _upload_folder() -> str:
+    raw = os.getenv("UPLOAD_FOLDER")
+    if raw:
+        return raw
+    if os.getenv("VERCEL"):
+        # Bundled project files are read-only on Vercel; /tmp is writable.
+        return str(Path(tempfile.gettempdir()) / "foodiebook-uploads")
+    return str(BASE_DIR / "uploads")
+
+
 def _origins() -> list[str]:
-    raw = os.getenv("FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173")
+    raw = os.getenv("CORS_ORIGINS") or os.getenv(
+        "FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173"
+    )
     return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
 
 
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-insecure-secret-key-change-me")
-    SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+    SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True, "pool_recycle": 300}
+    SQLALCHEMY_ENGINE_OPTIONS = (
+        {}
+        if SQLALCHEMY_DATABASE_URI.startswith("sqlite")
+        else {"pool_pre_ping": True, "pool_recycle": 300}
+    )
 
-    UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", str(BASE_DIR / "uploads"))
+    UPLOAD_FOLDER = _upload_folder()
     MAX_CONTENT_LENGTH = int(os.getenv("MAX_UPLOAD_MB", "6")) * 1024 * 1024
     ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
 
@@ -37,7 +79,10 @@ class Config:
     SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "Lax")
     SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", False)
     PERMANENT_SESSION_LIFETIME = timedelta(days=int(os.getenv("SESSION_DAYS", "7")))
+
     REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = os.getenv("REMEMBER_COOKIE_SAMESITE", "Lax")
+    REMEMBER_COOKIE_SECURE = _bool("REMEMBER_COOKIE_SECURE", False)
 
     CORS_ORIGINS = _origins()
     FRONTEND_URL = _origins()[0]
@@ -61,7 +106,16 @@ class DevelopmentConfig(Config):
 
 class ProductionConfig(Config):
     DEBUG = False
+
+    # Cross-site cookies: the Vercel frontend and Render API live on different
+    # sites, so cookies must be Secure and SameSite=None. Development keeps
+    # Lax over plain http://localhost.
     SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", True)
+    SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "None")
+    SESSION_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SECURE = _bool("REMEMBER_COOKIE_SECURE", True)
+    REMEMBER_COOKIE_SAMESITE = os.getenv("REMEMBER_COOKIE_SAMESITE", "None")
+    REMEMBER_COOKIE_HTTPONLY = True
 
 
 class TestingConfig(Config):

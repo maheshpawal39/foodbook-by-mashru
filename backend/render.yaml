@@ -1,0 +1,81 @@
+# Render Blueprint for the FoodieBook API.
+#
+# In the Render dashboard choose "New > Blueprint", connect the repository and
+# point it at this file (backend/render.yaml). Render creates the PostgreSQL
+# database and the web service below.
+#
+# Important (free plan): Render's free web instances have an ephemeral disk, so
+# uploaded recipe/avatar images are lost on every restart/redeploy. For real
+# uploads attach a persistent disk (paid) or move uploads to object storage.
+#
+# The one-time database setup cannot run as a pre-deploy command on the free
+# plan (preDeployCommand requires a paid instance). After the first deploy,
+# open the web service's Shell tab and run:
+#
+#     flask db upgrade
+#     python seed.py
+#
+# On a paid instance you can instead uncomment preDeployCommand below.
+
+services:
+  - type: web
+    name: foodiebook-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn run:app
+    healthCheckPath: /health
+    # preDeployCommand: flask db upgrade && python seed.py
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: FLASK_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: foodiebook-db
+          property: connectionString
+      - key: CORS_ORIGINS
+        sync: false
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: SESSION_COOKIE_SAMESITE
+        value: None
+      - key: REMEMBER_COOKIE_SECURE
+        value: "true"
+      - key: REMEMBER_COOKIE_SAMESITE
+        value: None
+      - key: CSRF_ENABLED
+        value: "true"
+      - key: UPLOAD_FOLDER
+        value: uploads
+      - key: MAX_UPLOAD_MB
+        value: "6"
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_NAME
+        value: Marshru
+      - key: PASSWORD_RESET_TOKEN_MINUTES
+        value: "30"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+
+databases:
+  - name: foodiebook-db
+    plan: free
+    databaseName: foodiebook
+    user: foodiebook

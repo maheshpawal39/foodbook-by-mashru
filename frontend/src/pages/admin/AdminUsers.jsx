@@ -11,6 +11,7 @@ import Pagination from '../../components/Pagination'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import EmptyState from '../../components/EmptyState'
 import { SkeletonRows } from '../../components/Loader'
+import { absoluteUrl } from '../../services/api'
 
 export default function AdminUsers() {
   const { t, language } = useLanguage()
@@ -115,7 +116,7 @@ export default function AdminUsers() {
                 <tr key={user.id}>
                   <td>
                     <div className="table-user">
-                      <span className="mini-avatar">{user.avatar ? <img src={user.avatar} alt={user.name} /> : initials(user.name)}</span>
+                      <span className="mini-avatar">{user.avatar ? <img src={absoluteUrl(user.avatar)} alt={user.name} /> : initials(user.name)}</span>
                       <div><strong>{user.name}</strong>{user.is_admin ? <span className="badge badge-gold">{t('admin.admins')}</span> : null}</div>
                     </div>
                   </td>
