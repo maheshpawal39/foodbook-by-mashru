@@ -37,6 +37,10 @@ shots/
 .playwright/
 ui-check*.mjs
 
+# Vercel CLI link state / local SQLite instances
+.vercel/
+backend/instance/
+
 # Editors / OS
 .vscode/
 .idea/

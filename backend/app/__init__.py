@@ -1,5 +1,6 @@
 import hmac
 import os
+import tempfile
 from pathlib import Path
 
 from flask import Flask, jsonify, request, send_file, send_from_directory
@@ -22,9 +23,15 @@ def create_app(config_class=None):
     upload_folder = app.config["UPLOAD_FOLDER"]
     if not os.path.isabs(upload_folder):
         upload_folder = str(BASE_DIR / upload_folder)
+    try:
+        Path(upload_folder, "recipes").mkdir(parents=True, exist_ok=True)
+        Path(upload_folder, "avatars").mkdir(parents=True, exist_ok=True)
+    except OSError:
+        # Read-only filesystem (e.g. a serverless bundle): fall back to /tmp.
+        upload_folder = str(Path(tempfile.gettempdir()) / "foodiebook-uploads")
+        Path(upload_folder, "recipes").mkdir(parents=True, exist_ok=True)
+        Path(upload_folder, "avatars").mkdir(parents=True, exist_ok=True)
     app.config["UPLOAD_FOLDER"] = upload_folder
-    Path(upload_folder, "recipes").mkdir(parents=True, exist_ok=True)
-    Path(upload_folder, "avatars").mkdir(parents=True, exist_ok=True)
 
     db.init_app(app)
     migrate.init_app(app, db)
